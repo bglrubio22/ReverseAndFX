@@ -1,0 +1,69 @@
+name: Build Reverse and FX
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    name: Windows (VST3 + Standalone)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Configure CMake
+        run: cmake -B build -A x64
+
+      - name: Build Release
+        run: cmake --build build --config Release --parallel
+
+      - name: Stage Artifacts
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist/VST3
+          New-Item -ItemType Directory -Force -Path dist/Standalone
+          Copy-Item -Recurse -Force "build/ReverseAndFX_artefacts/Release/VST3/Reverse and FX.vst3" "dist/VST3/"
+          Copy-Item -Force "build/ReverseAndFX_artefacts/Release/Standalone/Reverse and FX.exe" "dist/Standalone/"
+
+      - name: Upload Windows VST3 Artifact
+        uses: actions/upload-artifact@v5
+        with:
+          name: ReverseAndFX-Windows-VST3
+          path: dist/
+
+  build-macos:
+    name: macOS (VST3 + AU Universal)
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Configure CMake
+        run: cmake -B build -G Xcode -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+
+      - name: Build Release
+        run: cmake --build build --config Release --parallel
+
+      - name: Ad-hoc Code Sign
+        run: |
+          codesign --force --deep --sign - "build/ReverseAndFX_artefacts/Release/VST3/Reverse and FX.vst3"
+          codesign --force --deep --sign - "build/ReverseAndFX_artefacts/Release/AU/Reverse and FX.component"
+          codesign --force --deep --sign - "build/ReverseAndFX_artefacts/Release/Standalone/Reverse and FX.app"
+
+      - name: Stage Artifacts
+        run: |
+          mkdir -p dist/VST3 dist/AU dist/Standalone
+          cp -R "build/ReverseAndFX_artefacts/Release/VST3/Reverse and FX.vst3" dist/VST3/
+          cp -R "build/ReverseAndFX_artefacts/Release/AU/Reverse and FX.component" dist/AU/
+          cp -R "build/ReverseAndFX_artefacts/Release/Standalone/Reverse and FX.app" dist/Standalone/
+          ditto -c -k --sequesterRsrc --keepParent dist ReverseAndFX-macOS.zip
+
+      - name: Upload macOS Artifacts
+        uses: actions/upload-artifact@v5
+        with:
+          name: ReverseAndFX-macOS
+          path: ReverseAndFX-macOS.zip
